@@ -6,7 +6,7 @@ from unittest import mock
 
 from airflow.providers.weaviate.hooks.weaviate import WeaviateHook
 
-DOCS, CHUNKS = 5, 500
+DOCS, CHUNKS = 6, 450
 
 
 def rows():
@@ -45,12 +45,12 @@ def ingest(existing):
 
 
 print("RESULT first run wrote", ingest("replace"))
-second = ingest("replace")
-print("RESULT second run (unchanged data) wrote", second)
 try:
     ingest("error")
-    print("RESULT existing=error: ok")
+    print("RESULT existing=error, unchanged data: ok")
 except ValueError as e:
-    print("RESULT existing=error raised:", str(e)[:120])
+    print("RESULT existing=error, unchanged data raised:", str(e)[:120])
+for n in range(3):
+    print(f"RESULT existing=replace, unchanged data, run {n + 2} wrote", ingest("replace"))
 hook.conn.close()
 sys.exit(0)
