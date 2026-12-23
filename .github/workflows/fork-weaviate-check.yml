@@ -24,7 +24,7 @@ jobs:
         run: uv run --python ${{ matrix.python }} --project providers/weaviate pytest $TESTS -q -p no:cacheprovider
       - name: without fix the new test must fail
         run: |
-          git checkout $BASE -- $HOOK
+          git fetch -q --depth 1 https://github.com/apache/airflow.git $BASE && git checkout $BASE -- $HOOK
           if uv run --python ${{ matrix.python }} --project providers/weaviate pytest $TESTS -q -p no:cacheprovider > out.txt 2>&1; then echo "UNEXPECTED PASS"; tail -5 out.txt; exit 1; fi
           grep -a -E "^(FAILED|ERROR)|passed|failed|AssertionError" out.txt
   server:
@@ -51,11 +51,11 @@ jobs:
       - run: curl -LsSf https://astral.sh/uv/install.sh | sh
       - run: for i in $(seq 60); do curl -sf localhost:8080/v1/.well-known/ready && break; sleep 1; done
       - name: with fix
-        run: uv run --python 3.12 --project providers/weaviate python dev/fork_check/repro_paging.py 2>&1 | tail -40
+        run: uv run --python 3.12 --project providers/weaviate python dev/fork_check/repro_paging.py 2>&1 | grep -a -E "RESULT|Found .* changed|Changed document|Traceback|Error"
       - name: without fix
         run: |
-          git checkout $BASE -- $HOOK
-          uv run --python 3.12 --project providers/weaviate python dev/fork_check/repro_paging.py 2>&1 | tail -40
+          git fetch -q --depth 1 https://github.com/apache/airflow.git $BASE && git checkout $BASE -- $HOOK
+          uv run --python 3.12 --project providers/weaviate python dev/fork_check/repro_paging.py 2>&1 | grep -a -E "RESULT|Found .* changed|Changed document|Traceback|Error"
   static:
     runs-on: ubuntu-latest
     timeout-minutes: 25
