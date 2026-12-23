@@ -924,6 +924,35 @@ def test__get_documents_to_uuid_map_uses_tenant_collection(weaviate_hook):
     mock_collection.query.fetch_objects.assert_not_called()
 
 
+def test__get_documents_to_uuid_map_merges_uuids_of_document_split_across_pages(weaviate_hook):
+    def build_page(*objects):
+        return Mock(
+            spec=["objects"],
+            objects=[
+                Mock(spec=["properties", "uuid"], properties={"doc": document}, uuid=uuid)
+                for document, uuid in objects
+            ],
+        )
+
+    mock_collection = MagicMock()
+    mock_collection.query.fetch_objects.side_effect = [
+        build_page(("abc.xml", "uuid1"), ("xyz.xml", "uuid2")),
+        build_page(("xyz.xml", "uuid3")),
+        build_page(),
+    ]
+    weaviate_hook.get_collection = MagicMock(return_value=mock_collection)
+
+    documents_to_uuid = weaviate_hook._get_documents_to_uuid_map(
+        data=pd.DataFrame.from_dict({"doc": ["abc.xml", "xyz.xml"]}),
+        document_column="doc",
+        uuid_column="id",
+        collection_name="test",
+        limit=2,
+    )
+
+    assert documents_to_uuid == {"abc.xml": {"uuid1"}, "xyz.xml": {"uuid2", "uuid3"}}
+
+
 def test__delete_all_documents_objects_uses_tenant_collection(weaviate_hook):
     mock_collection = MagicMock()
     mock_tenant_collection = MagicMock()
