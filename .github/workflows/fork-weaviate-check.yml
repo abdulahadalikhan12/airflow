@@ -1,0 +1,70 @@
+name: fork weaviate check
+on:
+  push:
+    branches: [ci/weaviate-paging]
+permissions:
+  contents: read
+env:
+  HOOK: providers/weaviate/src/airflow/providers/weaviate/hooks/weaviate.py
+  TESTS: providers/weaviate/tests/unit/weaviate
+  BASE: ce43c1301395a8224508aac4335252bcbecb4472
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 3}
+      - run: curl -LsSf https://astral.sh/uv/install.sh | sh
+      - name: with fix
+        run: uv run --python ${{ matrix.python }} --project providers/weaviate pytest $TESTS -q -p no:cacheprovider
+      - name: without fix the new test must fail
+        run: |
+          git checkout $BASE -- $HOOK
+          if uv run --python ${{ matrix.python }} --project providers/weaviate pytest $TESTS -q -p no:cacheprovider > out.txt 2>&1; then echo "UNEXPECTED PASS"; tail -5 out.txt; exit 1; fi
+          grep -E "^(FAILED|ERROR)|passed|failed" out.txt
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      weaviate:
+        image: cr.weaviate.io/semitechnologies/weaviate:1.32.0
+        ports: ["8080:8080", "50051:50051"]
+        env:
+          AUTHENTICATION_APIKEY_ENABLED: "true"
+          AUTHENTICATION_APIKEY_ALLOWED_KEYS: test-key
+          AUTHENTICATION_APIKEY_USERS: tester
+          AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
+          PERSISTENCE_DATA_PATH: /tmp/weaviate
+          DEFAULT_VECTORIZER_MODULE: none
+          CLUSTER_HOSTNAME: node1
+    env:
+      AIRFLOW_CONN_WEAVIATE_DEFAULT: '{"conn_type":"weaviate","host":"localhost","port":8080,"extra":{"token":"test-key","grpc_host":"localhost","grpc_port":50051}}'
+      AIRFLOW__DATABASE__LOAD_DEFAULT_CONNECTIONS: "False"
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 3}
+      - run: curl -LsSf https://astral.sh/uv/install.sh | sh
+      - run: for i in $(seq 60); do curl -sf localhost:8080/v1/.well-known/ready && break; sleep 1; done
+      - name: with fix
+        run: uv run --python 3.12 --project providers/weaviate python dev/fork_check/repro_paging.py 2>&1 | tail -40
+      - name: without fix
+        run: |
+          git checkout $BASE -- $HOOK
+          uv run --python 3.12 --project providers/weaviate python dev/fork_check/repro_paging.py 2>&1 | tail -40
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 3}
+      - run: curl -LsSf https://astral.sh/uv/install.sh | sh
+      - run: |
+          uv tool install prek
+          uvx ruff --version
+          prek run --files $HOOK $TESTS/hooks/test_weaviate.py --stage pre-commit || true
+          git diff --stat
